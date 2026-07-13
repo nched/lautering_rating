@@ -1,0 +1,9 @@
+{#
+/**
+ * @file
+ * Displays an aggregate rating for a beer or brewery.
+ */
+#}
+<strong><span itemprop="ratingValue">{{ average|number_format(2, '.', '') }}</span></strong>
+<span class="gray">/ <span itemprop="bestRating">10</span></span>
+<span class="gray">(<span itemprop="ratingCount">{{ count }}</span> {{ count == 1 ? 'rating'|t : 'ratings'|t }})</span>

@@ -1,0 +1,40 @@
+{% if flavours|length >= 3 %}
+  <section class="flavour-radar" aria-labelledby="{{ chart_id }}-heading">
+    <h2 id="{{ chart_id }}-heading">{{ title }}</h2>
+    {% if summary %}<p class="flavour-radar__summary">{{ summary }}</p>{% endif %}
+    <div class="flavour-radar__layout">
+      <svg class="flavour-radar__chart" viewBox="0 0 400 340" role="img" aria-labelledby="{{ chart_id }}-title {{ chart_id }}-desc">
+        <title id="{{ chart_id }}-title">{{ title }}</title>
+        <desc id="{{ chart_id }}-desc">{{ 'Radar chart showing flavour intensity on a scale from 0 to 10.'|t }}</desc>
+        <g class="flavour-radar__grid">
+          {% for ring in grid_polygons %}
+            <polygon points="{{ ring.points }}" />
+          {% endfor %}
+          {% for axis in axes %}
+            <line x1="200" y1="170" x2="{{ axis.x2 }}" y2="{{ axis.y2 }}" />
+          {% endfor %}
+        </g>
+        <polygon class="flavour-radar__shape" points="{{ data_points }}" />
+        {% for axis in axes %}
+          <circle class="flavour-radar__point" cx="{{ axis.point_x }}" cy="{{ axis.point_y }}" r="3.5" />
+          <text class="flavour-radar__label" x="{{ axis.label_x }}" y="{{ axis.label_y }}" dy="{{ axis.dy }}" text-anchor="{{ axis.anchor }}">{{ axis.name }} <tspan class="flavour-radar__label-value">{{ axis.value }}</tspan></text>
+        {% endfor %}
+        <g class="flavour-radar__scale" aria-hidden="true">
+          <text x="204" y="151">2</text>
+          <text x="204" y="129">4</text>
+          <text x="204" y="107">6</text>
+          <text x="204" y="86">8</text>
+          <text x="204" y="64">10</text>
+        </g>
+      </svg>
+      <dl class="flavour-radar__legend">
+        {% for flavour in flavours %}
+          <div class="flavour-radar__legend-item{% if flavour.off_flavour %} flavour-radar__legend-item--off{% endif %}">
+            <dt>{{ flavour.name }}{% if flavour.off_flavour %} <span title="{{ 'Off-flavour'|t }}">⚠</span>{% endif %}</dt>
+            <dd>{{ flavour.display_value|default(flavour.value) }}/10{% if flavour.count is defined %} <small>({{ flavour.count }} {{ flavour.count == 1 ? 'review'|t : 'reviews'|t }})</small>{% endif %}</dd>
+          </div>
+        {% endfor %}
+      </dl>
+    </div>
+  </section>
+{% endif %}

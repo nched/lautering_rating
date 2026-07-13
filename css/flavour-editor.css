@@ -1,0 +1,54 @@
+.lautering-flavour-editor .paragraph-type-title,
+.lautering-flavour-editor .paragraphs-icon-button-collapse,
+.lautering-flavour-editor .paragraphs-dropdown-action-duplicate {
+  display: none;
+}
+
+.lautering-flavour-editor .paragraphs-subform {
+  display: grid;
+  grid-template-columns: minmax(14rem, 2fr) minmax(12rem, 1fr);
+  gap: 1rem;
+  align-items: end;
+}
+
+.lautering-flavour-editor .paragraphs-subform > .field--name-field-flavour,
+.lautering-flavour-editor .paragraphs-subform > .field--name-field-intensity {
+  margin: 0;
+}
+
+.lautering-flavour-editor input.lautering-flavour-search {
+  width: 100%;
+}
+
+.lautering-flavour-editor input.lautering-flavour-search.error {
+  border-color: #c62828;
+  box-shadow: 0 0 0 1px #c62828;
+}
+
+.lautering-flavour-editor .field--name-field-intensity .form-item {
+  display: grid;
+  grid-template-columns: 1fr 3.5rem;
+  gap: .75rem;
+  align-items: center;
+}
+
+.lautering-flavour-intensity {
+  width: 100%;
+  accent-color: #b56a14;
+}
+
+.lautering-flavour-intensity-value {
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.lautering-flavour-duplicate-message {
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 44rem) {
+  .lautering-flavour-editor .paragraphs-subform {
+    grid-template-columns: 1fr;
+  }
+}

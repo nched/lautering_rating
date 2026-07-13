@@ -1,0 +1,269 @@
+<?php
+
+/**
+ * @file
+ * Install and update hooks for Lautering Rating.
+ */
+
+/**
+ * Implements hook_schema().
+ */
+function lautering_rating_schema(): array {
+  $schema['lautering_rating_vote'] = [
+    'description' => 'Individual rating contributions forwarded from source content.',
+    'fields' => [
+      'id' => [
+        'type' => 'serial',
+        'not null' => TRUE,
+      ],
+      'source_type' => [
+        'type' => 'varchar',
+        'length' => 32,
+        'not null' => TRUE,
+      ],
+      'source_id' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'target_type' => [
+        'type' => 'varchar',
+        'length' => 32,
+        'not null' => TRUE,
+      ],
+      'target_id' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'uid' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'value' => [
+        'type' => 'numeric',
+        'precision' => 6,
+        'scale' => 2,
+        'not null' => TRUE,
+      ],
+      'created' => [
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+      'changed' => [
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+    ],
+    'primary key' => ['id'],
+    'unique keys' => [
+      'source_target' => ['source_type', 'source_id', 'target_type', 'target_id'],
+    ],
+    'indexes' => [
+      'source' => ['source_type', 'source_id'],
+      'target' => ['target_type', 'target_id'],
+      'target_uid' => ['target_type', 'target_id', 'uid'],
+    ],
+  ];
+
+  $schema['lautering_rating_result'] = [
+    'description' => 'Rebuildable aggregate rating results.',
+    'fields' => [
+      'target_type' => [
+        'type' => 'varchar',
+        'length' => 32,
+        'not null' => TRUE,
+      ],
+      'target_id' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'vote_count' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'vote_sum' => [
+        'type' => 'numeric',
+        'precision' => 12,
+        'scale' => 2,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'vote_average' => [
+        'type' => 'numeric',
+        'precision' => 6,
+        'scale' => 2,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'changed' => [
+        'type' => 'int',
+        'not null' => TRUE,
+      ],
+    ],
+    'primary key' => ['target_type', 'target_id'],
+    'indexes' => [
+      'average' => ['target_type', 'vote_average'],
+      'count' => ['target_type', 'vote_count'],
+    ],
+  ];
+
+  $schema['lautering_flavour_observation'] = [
+    'description' => 'Flavour observations sourced from reviews.',
+    'fields' => [
+      'id' => ['type' => 'serial', 'not null' => TRUE],
+      'source_id' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      'beer_id' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      'flavour_tid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      'uid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+      'intensity' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      'created' => ['type' => 'int', 'not null' => TRUE],
+      'changed' => ['type' => 'int', 'not null' => TRUE],
+    ],
+    'primary key' => ['id'],
+    'unique keys' => ['source_flavour' => ['source_id', 'flavour_tid']],
+    'indexes' => [
+      'source' => ['source_id'],
+      'beer_flavour' => ['beer_id', 'flavour_tid'],
+    ],
+  ];
+  $schema['lautering_flavour_result'] = [
+    'description' => 'Rebuildable beer flavour aggregates.',
+    'fields' => [
+      'beer_id' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      'flavour_tid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      'observation_count' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      'intensity_sum' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE],
+      'intensity_average' => ['type' => 'numeric', 'precision' => 6, 'scale' => 2, 'not null' => TRUE],
+      'changed' => ['type' => 'int', 'not null' => TRUE],
+    ],
+    'primary key' => ['beer_id', 'flavour_tid'],
+  ];
+  return $schema;
+}
+
+/**
+ * Adds flavour aggregation storage and off-flavour classification.
+ */
+function lautering_rating_update_10001(): void {
+  $definitions = lautering_rating_schema();
+  $schema = \Drupal::database()->schema();
+  foreach (['lautering_flavour_observation', 'lautering_flavour_result'] as $table) {
+    if (!$schema->tableExists($table)) {
+      $schema->createTable($table, $definitions[$table]);
+    }
+  }
+  if (!\Drupal\field\Entity\FieldStorageConfig::loadByName('taxonomy_term', 'field_is_off_flavour')) {
+    \Drupal\field\Entity\FieldStorageConfig::create([
+      'field_name' => 'field_is_off_flavour', 'entity_type' => 'taxonomy_term', 'type' => 'boolean',
+    ])->save();
+  }
+  if (!\Drupal\field\Entity\FieldConfig::loadByName('taxonomy_term', 'vocabulary_29', 'field_is_off_flavour')) {
+    \Drupal\field\Entity\FieldConfig::create([
+      'field_name' => 'field_is_off_flavour', 'entity_type' => 'taxonomy_term', 'bundle' => 'vocabulary_29',
+      'label' => 'Off-flavour', 'description' => 'Marks an undesirable or fault-related flavour.',
+      'default_value' => [['value' => 0]],
+    ])->save();
+  }
+  $display = \Drupal\Core\Entity\Entity\EntityFormDisplay::load('taxonomy_term.vocabulary_29.default');
+  if ($display) {
+    $display->setComponent('field_is_off_flavour', ['type' => 'boolean_checkbox', 'weight' => 10])->save();
+  }
+}
+
+/**
+ * Adds Beer interaction flags for want-to-try and had-this.
+ */
+function lautering_rating_update_10002(): void {
+  if (!\Drupal::moduleHandler()->moduleExists('flag')) {
+    return;
+  }
+
+  $flag_storage = \Drupal::entityTypeManager()->getStorage('flag');
+  $definitions = [
+    'want_to_try' => [
+      'label' => 'Want to try',
+      'flag_short' => 'Want to try',
+      'unflag_short' => 'Remove from want to try',
+    ],
+    'had_this' => [
+      'label' => 'Had this',
+      'flag_short' => 'Had this',
+      'unflag_short' => 'Remove from had this',
+    ],
+  ];
+
+  foreach ($definitions as $id => $definition) {
+    if ($flag_storage->load($id)) {
+      continue;
+    }
+
+    $flag = $flag_storage->create([
+      'id' => $id,
+      'label' => $definition['label'],
+      'entity_type' => 'node',
+      'bundles' => ['beers'],
+      'flag_type' => 'entity:node',
+      'link_type' => 'ajax_link',
+      'flag_short' => $definition['flag_short'],
+      'unflag_short' => $definition['unflag_short'],
+      'flagTypeConfig' => [
+        'show_in_links' => ['full' => 'full'],
+        'show_as_field' => TRUE,
+        'show_on_form' => FALSE,
+        'show_contextual_link' => FALSE,
+        'extra_permissions' => ['owner' => 0],
+      ],
+      'linkTypeConfig' => [],
+    ]);
+    $flag->save();
+  }
+
+  $role = \Drupal\user\Entity\Role::load('authenticated');
+  if ($role) {
+    foreach (array_keys($definitions) as $id) {
+      $role->grantPermission('flag ' . $id);
+      $role->grantPermission('unflag ' . $id);
+    }
+    $role->save();
+  }
+}
+
+/**
+ * Switches tasting comments to use the Standard comment bundle.
+ */
+function lautering_rating_update_10003(): void {
+  $storage = \Drupal\field\Entity\FieldStorageConfig::loadByName('node', 'comment_node_tasting');
+  if ($storage && $storage->getSetting('comment_type') !== 'standard') {
+    $storage->setSetting('comment_type', 'standard');
+    $storage->save();
+  }
+
+  $field = \Drupal\field\Entity\FieldConfig::loadByName('node', 'tasting', 'comment_node_tasting');
+  if ($field && $field->getSetting('comment_type') !== 'standard') {
+    $field->setSetting('comment_type', 'standard');
+    $field->save();
+  }
+}
+
+/**
+ * Ensures tasting comment storage uses the Standard comment bundle.
+ */
+function lautering_rating_update_10004(): void {
+  $storage = \Drupal\field\Entity\FieldStorageConfig::loadByName('node', 'comment_node_tasting');
+  if ($storage && $storage->getSetting('comment_type') !== 'standard') {
+    $storage->setSetting('comment_type', 'standard');
+    $storage->save();
+  }
+
+  $field = \Drupal\field\Entity\FieldConfig::loadByName('node', 'tasting', 'comment_node_tasting');
+  if ($field && $field->getSetting('comment_type') !== 'standard') {
+    $field->setSetting('comment_type', 'standard');
+    $field->save();
+  }
+}

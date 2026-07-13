@@ -1,0 +1,22 @@
+flavour_editor:
+  version: 1.x
+  css:
+    component:
+      css/flavour-editor.css: {}
+  js:
+    js/flavour-editor.js: {}
+  dependencies:
+    - core/drupal
+    - core/once
+
+flavour_chart:
+  version: 1.x
+  css:
+    component:
+      css/flavour-chart.css: {}
+
+review_beer_details:
+  version: 1.x
+  css:
+    component:
+      css/review-beer-details.css: {}

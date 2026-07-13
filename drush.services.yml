@@ -1,0 +1,8 @@
+services:
+  lautering_rating.commands:
+    class: Drupal\lautering_rating\Commands\RatingCommands
+    arguments:
+      - '@lautering_rating.manager'
+    tags:
+      - { name: drush.command }
+

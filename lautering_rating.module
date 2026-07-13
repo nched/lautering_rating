@@ -1,0 +1,465 @@
+<?php
+
+/**
+ * @file
+ * Hooks for Lautering Rating.
+ */
+
+use Drupal\node\NodeInterface;
+use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Cache\CacheableMetadata;
+use Drupal\Core\Url;
+use Drupal\Core\Link;
+
+/**
+ * Implements hook_theme().
+ */
+function lautering_rating_theme(): array {
+  return [
+    'lautering_rating_summary' => [
+      'variables' => [
+        'average' => 0.0,
+        'count' => 0,
+        'sum' => 0.0,
+      ],
+    ],
+    'lautering_flavour_profile' => [
+      'variables' => ['flavours' => []],
+    ],
+    'lautering_flavour_radar' => [
+      'variables' => [
+        'title' => '',
+        'summary' => '',
+        'chart_id' => '',
+        'flavours' => [],
+        'grid_polygons' => [],
+        'axes' => [],
+        'data_points' => '',
+      ],
+    ],
+  ];
+}
+
+/**
+ * Implements hook_preprocess_node().
+ */
+function lautering_rating_preprocess_node(array &$variables): void {
+  $review = $variables['node'] ?? NULL;
+  if (!$review instanceof NodeInterface || $review->bundle() !== 'tasting' || !$review->hasField('field_tastedbeer') || $review->get('field_tastedbeer')->isEmpty()) {
+    return;
+  }
+  $beer = $review->get('field_tastedbeer')->entity;
+  if (!$beer instanceof NodeInterface || $beer->bundle() !== 'beers') {
+    return;
+  }
+
+  $variables['review_beer_breweries'] = [];
+  if ($beer->hasField('field_brewery')) {
+    foreach ($beer->get('field_brewery')->referencedEntities() as $brewery) {
+      $variables['review_beer_breweries'][] = $brewery->toLink()->toRenderable();
+      CacheableMetadata::createFromObject($brewery)->applyTo($variables['elements']);
+    }
+  }
+
+  $variables['review_beer_types'] = [];
+  if ($beer->hasField('taxonomy_vocabulary_10')) {
+    foreach ($beer->get('taxonomy_vocabulary_10')->referencedEntities() as $type) {
+      $variables['review_beer_types'][] = $type->toLink()->toRenderable();
+      CacheableMetadata::createFromObject($type)->applyTo($variables['elements']);
+    }
+  }
+
+  $variables['review_beer_alcohol'] = NULL;
+  if ($beer->hasField('field_alc') && !$beer->get('field_alc')->isEmpty()) {
+    $value = (float) $beer->get('field_alc')->value;
+    $variables['review_beer_alcohol'] = rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.') . '% ABV';
+  }
+  $variables['content']['#attached']['library'][] = 'lautering_rating/review_beer_details';
+  CacheableMetadata::createFromObject($beer)->applyTo($variables['elements']);
+}
+
+/**
+ * Implements hook_entity_view().
+ */
+function lautering_rating_entity_view(array &$build, EntityInterface $entity, EntityViewDisplayInterface $display, string $view_mode): void {
+  if (!$entity instanceof NodeInterface || $entity->bundle() !== 'tasting' || $view_mode !== 'full') {
+    return;
+  }
+
+  $chart = lautering_rating_build_review_flavour_radar($entity);
+  if ($chart) {
+    // The chart includes an exact-value legend, replacing the raw Paragraphs.
+    if (isset($build['field_flavour_profile'])) {
+      $build['field_flavour_profile']['#access'] = FALSE;
+    }
+    $build['lautering_flavour_radar'] = $chart + ['#weight' => 40];
+  }
+}
+
+/**
+ * Builds a radar chart from a review's canonical Paragraph entries.
+ */
+function lautering_rating_build_review_flavour_radar(NodeInterface $review): array {
+  if (!$review->hasField('field_flavour_profile') || $review->get('field_flavour_profile')->isEmpty()) {
+    return [];
+  }
+
+  $flavours = [];
+  $cache_tags = $review->getCacheTags();
+  foreach ($review->get('field_flavour_profile')->referencedEntities() as $paragraph) {
+    if ($paragraph->get('field_flavour')->isEmpty() || $paragraph->get('field_intensity')->isEmpty()) {
+      continue;
+    }
+    $term = $paragraph->get('field_flavour')->entity;
+    $intensity = (int) $paragraph->get('field_intensity')->value;
+    if (!$term || $intensity < 1 || $intensity > 10) {
+      continue;
+    }
+    $flavours[] = [
+      'name' => $term->label(),
+      'value' => $intensity,
+      'display_value' => (string) $intensity,
+      'off_flavour' => $term->hasField('field_is_off_flavour') && (bool) $term->get('field_is_off_flavour')->value,
+    ];
+    $cache_tags = array_merge($cache_tags, $term->getCacheTags());
+  }
+
+  $geometry = lautering_rating_build_flavour_radar_geometry($flavours);
+  if (!$geometry) {
+    return [];
+  }
+
+  return [
+    '#theme' => 'lautering_flavour_radar',
+    '#title' => t('Flavour profile'),
+    '#summary' => t('This profile reflects the flavours recorded in this review.'),
+    '#chart_id' => 'flavour-radar-' . $review->id(),
+    '#flavours' => $flavours,
+    '#grid_polygons' => $geometry['grid_polygons'],
+    '#axes' => $geometry['axes'],
+    '#data_points' => $geometry['data_points'],
+    '#attached' => ['library' => ['lautering_rating/flavour_chart']],
+    '#cache' => ['tags' => array_unique($cache_tags)],
+  ];
+}
+
+/**
+ * Calculates reusable SVG geometry for review and aggregate radar charts.
+ */
+function lautering_rating_build_flavour_radar_geometry(array $flavours): array {
+  $count = count($flavours);
+  if ($count < 3) {
+    return [];
+  }
+
+  $cx = 200.0;
+  $cy = 170.0;
+  $radius = 108.0;
+  $label_radius = 140.0;
+  $axes = [];
+  $data = [];
+  for ($i = 0; $i < $count; $i++) {
+    $angle = -M_PI_2 + (2 * M_PI * $i / $count);
+    $cos = cos($angle);
+    $sin = sin($angle);
+    $value_radius = $radius * $flavours[$i]['value'] / 10;
+    $point_x = round($cx + $value_radius * $cos, 1);
+    $point_y = round($cy + $value_radius * $sin, 1);
+    $axes[] = [
+      'x2' => round($cx + $radius * $cos, 1),
+      'y2' => round($cy + $radius * $sin, 1),
+      'label_x' => round($cx + $label_radius * $cos, 1),
+      'label_y' => round($cy + $label_radius * $sin, 1),
+      'anchor' => $cos > 0.2 ? 'start' : ($cos < -0.2 ? 'end' : 'middle'),
+      'dy' => $sin < -0.75 ? '-0.35em' : ($sin > 0.75 ? '1em' : '0.35em'),
+      'name' => $flavours[$i]['name'],
+      'value' => $flavours[$i]['display_value'] ?? $flavours[$i]['value'],
+      'point_x' => $point_x,
+      'point_y' => $point_y,
+    ];
+    $data[] = $point_x . ',' . $point_y;
+  }
+
+  $grid = [];
+  foreach ([2, 4, 6, 8, 10] as $level) {
+    $points = [];
+    $ring_radius = $radius * $level / 10;
+    for ($i = 0; $i < $count; $i++) {
+      $angle = -M_PI_2 + (2 * M_PI * $i / $count);
+      $points[] = round($cx + $ring_radius * cos($angle), 1) . ',' . round($cy + $ring_radius * sin($angle), 1);
+    }
+    $grid[] = ['level' => $level, 'points' => implode(' ', $points)];
+  }
+
+  return ['grid_polygons' => $grid, 'axes' => $axes, 'data_points' => implode(' ', $data)];
+}
+
+/**
+ * Implements hook_node_insert().
+ */
+function lautering_rating_node_insert(NodeInterface $node): void {
+  _lautering_rating_sync_node($node);
+}
+
+/**
+ * Implements hook_node_update().
+ */
+function lautering_rating_node_update(NodeInterface $node): void {
+  _lautering_rating_sync_node($node);
+}
+
+/**
+ * Synchronizes rating data affected by a saved node.
+ */
+function _lautering_rating_sync_node(NodeInterface $node): void {
+  $manager = \Drupal::service('lautering_rating.manager');
+
+  if ($node->bundle() === 'tasting') {
+    $manager->syncReview($node);
+  }
+  elseif ($node->bundle() === 'beers') {
+    // A brewery change moves every review-derived brewery contribution.
+    $manager->syncReviewsForBeer((int) $node->id());
+  }
+}
+
+/**
+ * Implements hook_node_delete().
+ */
+function lautering_rating_node_delete(NodeInterface $node): void {
+  $manager = \Drupal::service('lautering_rating.manager');
+
+  if ($node->bundle() === 'tasting') {
+    $manager->removeSource('review', (int) $node->id());
+  }
+  elseif ($node->bundle() === 'beers') {
+    $manager->removeBeer((int) $node->id());
+  }
+  elseif ($node->bundle() === 'brewery') {
+    $manager->removeTarget('brewery', (int) $node->id());
+  }
+}
+
+/**
+ * Implements hook_form_alter().
+ */
+function lautering_rating_form_alter(array &$form, FormStateInterface $form_state, string $form_id): void {
+  $form_object = $form_state->getFormObject();
+  if (!method_exists($form_object, 'getEntity')) {
+    return;
+  }
+
+  $entity = $form_object->getEntity();
+  if ($entity instanceof NodeInterface && $entity->bundle() === 'beers' && isset($form['field_brewery']['widget'][0]['target_id'])) {
+    $brewery_ids = preg_split('/[^\d]+/', (string) \Drupal::request()->query->get('brewery', ''), -1, PREG_SPLIT_NO_EMPTY);
+    if ($brewery_ids) {
+      $breweries = \Drupal::entityTypeManager()->getStorage('node')->loadMultiple(array_map('intval', $brewery_ids));
+      foreach (array_values($brewery_ids) as $delta => $brewery_id) {
+        if (!isset($form['field_brewery']['widget'][$delta]['target_id'])) {
+          break;
+        }
+        $brewery = $breweries[(int) $brewery_id] ?? NULL;
+        if ($brewery instanceof NodeInterface && $brewery->bundle() === 'brewery') {
+          $form['field_brewery']['widget'][$delta]['target_id']['#default_value'] = $brewery;
+        }
+      }
+    }
+    return;
+  }
+
+  if ($entity instanceof NodeInterface && $entity->bundle() === 'tasting' && isset($form['field_tastedbeer']['widget'][0]['target_id'])) {
+    $beer_id = (int) \Drupal::request()->query->get('beer');
+    if ($beer_id > 0) {
+      $beer = \Drupal::entityTypeManager()->getStorage('node')->load($beer_id);
+      if ($beer instanceof NodeInterface && $beer->bundle() === 'beers') {
+        $form['field_tastedbeer']['widget'][0]['target_id']['#default_value'] = $beer;
+      }
+    }
+  }
+
+  if (!$entity instanceof NodeInterface || $entity->bundle() !== 'tasting' || !isset($form['field_flavour_profile'])) {
+    return;
+  }
+
+  $form['#attached']['library'][] = 'lautering_rating/flavour_editor';
+  $form['#validate'][] = 'lautering_rating_flavour_profile_validate';
+  $form['field_flavour_profile']['#attributes']['class'][] = 'lautering-flavour-editor';
+  $form['field_flavour_profile']['widget']['#title'] = t('Flavour profile');
+  $form['field_flavour_profile']['widget']['#description'] = t('Search for a flavour, then set its intensity from 1 (subtle) to 10 (dominant).');
+
+  if (isset($form['field_flavour_profile']['widget']['add_more']['add_more_button_flavour_profile'])) {
+    $form['field_flavour_profile']['widget']['add_more']['add_more_button_flavour_profile']['#value'] = t('Add flavour');
+  }
+
+  if (isset($form['field_tastedbeer']['widget'][0]['target_id'])) {
+    $form['#attached']['library'][] = 'core/drupal.dialog.ajax';
+    $form['field_tastedbeer']['widget'][0]['target_id']['#description'] = t('If the beer is not in the database yet, you can add it now and keep writing the review.');
+    $quick_add = Link::fromTextAndUrl(
+      t('Add this beer'),
+      Url::fromRoute('lautering_rating.quick_add_beer', [], [
+        'attributes' => [
+          'class' => ['use-ajax', 'lautering-quick-add-beer'],
+          'data-dialog-type' => 'modal',
+          'data-dialog-options' => '{"width":700}',
+        ],
+      ])
+    )->toRenderable();
+    $quick_add['#prefix'] = '<div class="lautering-quick-add-wrap">';
+    $quick_add['#suffix'] = '</div>';
+    $form['field_tastedbeer']['quick_add_beer'] = $quick_add;
+  }
+}
+
+/**
+ * Implements hook_views_query_alter().
+ */
+function lautering_rating_views_query_alter(\Drupal\views\ViewExecutable $view, \Drupal\views\Plugin\views\query\QueryPluginBase $query): void {
+  if ($view->id() !== 'beers' || $view->current_display !== 'block_1') {
+    return;
+  }
+
+  $input = $view->getExposedInput();
+  $group = 1;
+
+  $brewery_id = !empty($input['brewery'])
+    ? \Drupal\Core\Entity\Element\EntityAutocomplete::extractEntityIdFromAutocompleteInput((string) $input['brewery'])
+    : 0;
+
+  if ($brewery_id > 0) {
+    $query->addWhereExpression($group, 'EXISTS (
+      SELECT 1
+      FROM {node__field_brewery} fb
+      WHERE fb.entity_id = node_field_data.nid
+        AND fb.deleted = 0
+        AND fb.field_brewery_target_id = :lautering_rating_brewery_id
+    )', [
+      ':lautering_rating_brewery_id' => $brewery_id,
+    ]);
+  }
+
+  if (!empty($input['abv_bucket'])) {
+    [$operator_sql, $arguments] = lautering_rating_get_abv_bucket_condition((string) $input['abv_bucket']);
+    if ($operator_sql !== '') {
+      $query->addWhereExpression($group, "EXISTS (
+        SELECT 1
+        FROM {node__field_alc} fa
+        WHERE fa.entity_id = node_field_data.nid
+          AND fa.deleted = 0
+          AND $operator_sql
+      )", $arguments);
+    }
+  }
+
+  if (!empty($input['minimum_score']) && is_numeric($input['minimum_score'])) {
+    $query->addWhereExpression($group, 'EXISTS (
+      SELECT 1
+      FROM {node__field_total_average} fta
+      WHERE fta.entity_id = node_field_data.nid
+        AND fta.deleted = 0
+        AND fta.field_total_average_value >= :lautering_rating_minimum_score
+    )', [
+      ':lautering_rating_minimum_score' => (float) $input['minimum_score'],
+    ]);
+  }
+
+  if (!empty($input['reviewed_only'])) {
+    $query->addWhereExpression($group, 'EXISTS (
+      SELECT 1
+      FROM {node__field_total_count} ftc
+      WHERE ftc.entity_id = node_field_data.nid
+        AND ftc.deleted = 0
+        AND ftc.field_total_count_value > 0
+    )');
+  }
+}
+
+/**
+ * Returns SQL fragments for an ABV bucket filter.
+ *
+ * @return array{0:string,1:array<string,float>}
+ *   SQL fragment and placeholder values.
+ */
+function lautering_rating_get_abv_bucket_condition(string $bucket): array {
+  return match ($bucket) {
+    'lt_45' => [
+      'fa.field_alc_value <= :lautering_rating_abv_max',
+      [':lautering_rating_abv_max' => 4.5],
+    ],
+    'from_46_to_60' => [
+      'fa.field_alc_value >= :lautering_rating_abv_min AND fa.field_alc_value <= :lautering_rating_abv_max',
+      [
+        ':lautering_rating_abv_min' => 4.6,
+        ':lautering_rating_abv_max' => 6.0,
+      ],
+    ],
+    'from_61_to_80' => [
+      'fa.field_alc_value >= :lautering_rating_abv_min AND fa.field_alc_value <= :lautering_rating_abv_max',
+      [
+        ':lautering_rating_abv_min' => 6.1,
+        ':lautering_rating_abv_max' => 8.0,
+      ],
+    ],
+    'gt_80' => [
+      'fa.field_alc_value >= :lautering_rating_abv_min',
+      [':lautering_rating_abv_min' => 8.1],
+    ],
+    default => ['', []],
+  };
+}
+
+/**
+ * Implements hook_field_widget_single_element_form_alter().
+ */
+function lautering_rating_field_widget_single_element_form_alter(array &$element, FormStateInterface $form_state, array $context): void {
+  $items = $context['items'] ?? NULL;
+  if (!$items || $items->getEntity()->getEntityTypeId() !== 'paragraph' || $items->getEntity()->bundle() !== 'flavour_profile') {
+    return;
+  }
+
+  if ($items->getName() === 'field_flavour' && isset($element['target_id'])) {
+    $element['target_id']['#placeholder'] = t('Search for a flavour…');
+    $element['target_id']['#attributes']['class'][] = 'lautering-flavour-search';
+    $element['target_id']['#attributes']['autocomplete'] = 'off';
+  }
+
+  if ($items->getName() === 'field_intensity') {
+    $element['#type'] = 'range';
+    $element['#min'] = 1;
+    $element['#max'] = 10;
+    $element['#step'] = 1;
+    $element['#attributes']['class'][] = 'lautering-flavour-intensity';
+    $element['#attributes']['data-lautering-flavour-intensity'] = 'true';
+    unset($element['#options']);
+  }
+}
+
+/**
+ * Prevents a flavour being entered more than once in a review.
+ */
+function lautering_rating_flavour_profile_validate(array &$form, FormStateInterface $form_state): void {
+  $values = $form_state->getValue('field_flavour_profile', []);
+  $seen = [];
+  foreach ($values as $delta => $item) {
+    if (!is_int($delta) && !ctype_digit((string) $delta)) {
+      continue;
+    }
+    $target = $item['subform']['field_flavour'][0]['target_id'] ?? NULL;
+    if (is_array($target)) {
+      $target = $target['target_id'] ?? NULL;
+    }
+    if (is_string($target) && preg_match('/\((\d+)\)\s*$/', $target, $matches)) {
+      $target = $matches[1];
+    }
+    $tid = (int) $target;
+    if (!$tid) {
+      continue;
+    }
+    if (isset($seen[$tid])) {
+      $form_state->setErrorByName("field_flavour_profile][$delta][subform][field_flavour", t('Each flavour may be selected only once. Remove or change the duplicate flavour.'));
+      return;
+    }
+    $seen[$tid] = TRUE;
+  }
+}

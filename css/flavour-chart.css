@@ -1,0 +1,97 @@
+.flavour-radar {
+  margin-block: 2rem;
+}
+
+.flavour-radar__layout {
+  display: grid;
+  grid-template-columns: minmax(18rem, 34rem) minmax(12rem, 18rem);
+  gap: 1.5rem;
+  align-items: center;
+}
+
+.flavour-radar__summary {
+  margin-top: -.5rem;
+  color: inherit;
+  opacity: .75;
+}
+
+.flavour-radar__chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.flavour-radar__grid polygon,
+.flavour-radar__grid line {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: .18;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.flavour-radar__shape {
+  fill: #d98924;
+  fill-opacity: .3;
+  stroke: #a9570a;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.flavour-radar__point {
+  fill: #a9570a;
+  stroke: #fff;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.flavour-radar__label {
+  fill: currentColor;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.flavour-radar__label-value {
+  fill: #a9570a;
+  font-weight: 700;
+}
+
+.flavour-radar__scale {
+  fill: currentColor;
+  font-size: 8px;
+  opacity: .5;
+}
+
+.flavour-radar__legend {
+  margin: 0;
+}
+
+.flavour-radar__legend-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: .4rem;
+  border-bottom: 1px solid rgba(127, 127, 127, .25);
+}
+
+.flavour-radar__legend-item dt,
+.flavour-radar__legend-item dd {
+  margin: 0;
+}
+
+.flavour-radar__legend-item dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.flavour-radar__legend-item--off {
+  color: #a33a2b;
+}
+
+@media (max-width: 48rem) {
+  .flavour-radar__layout {
+    grid-template-columns: 1fr;
+  }
+}

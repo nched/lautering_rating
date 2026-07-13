@@ -1,0 +1,19 @@
+.review-beer-details {
+  margin-block: .75rem 1rem;
+}
+
+.review-beer-details__item {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: .75rem;
+  padding-block: .25rem;
+}
+
+.review-beer-details dt,
+.review-beer-details dd {
+  margin: 0;
+}
+
+.review-beer-details dt {
+  font-weight: 700;
+}

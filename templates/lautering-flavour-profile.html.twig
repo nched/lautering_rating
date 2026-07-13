@@ -1,0 +1,21 @@
+{% if flavours %}
+  <section class="beer-flavour-profile">
+    <h2>{{ 'Flavour profile'|t }}</h2>
+    {% for off_flavour, heading in {0: 'Flavours'|t, 1: 'Off-flavours'|t} %}
+      {% set group = flavours|filter(item => item.off_flavour == off_flavour) %}
+      {% if group %}
+        <div class="beer-flavour-profile__group{% if off_flavour %} beer-flavour-profile__group--off{% endif %}">
+          <h3>{{ heading }}</h3>
+          <dl>
+            {% for item in group %}
+              <div class="beer-flavour-profile__item">
+                <dt>{{ item.name }}</dt>
+                <dd><meter min="0" max="10" value="{{ item.average }}">{{ item.average }}</meter> {{ item.average|number_format(1, '.', '') }}/10 <small>({{ item.count }} {{ item.count == 1 ? 'review'|t : 'reviews'|t }})</small></dd>
+              </div>
+            {% endfor %}
+          </dl>
+        </div>
+      {% endif %}
+    {% endfor %}
+  </section>
+{% endif %}

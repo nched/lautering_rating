@@ -1,0 +1,8 @@
+services:
+  lautering_rating.manager:
+    class: Drupal\lautering_rating\RatingManager
+    arguments:
+      - '@database'
+      - '@entity_type.manager'
+      - '@cache_tags.invalidator'
+      - '@datetime.time'

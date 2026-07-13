@@ -1,0 +1,21 @@
+lautering_rating.quick_add_beer:
+  path: '/lautering-rating/quick-add-beer'
+  defaults:
+    _form: '\Drupal\lautering_rating\Form\QuickAddBeerForm'
+    _title: 'Add this beer'
+  requirements:
+    _permission: 'create beers content'
+  options:
+    parameters: {  }
+
+lautering_rating.quick_rate:
+  path: '/lautering-rating/quick-rate/{node}'
+  defaults:
+    _form: '\Drupal\lautering_rating\Form\QuickRateForm'
+    _title: 'Quick rate'
+  requirements:
+    _permission: 'create tasting content'
+  options:
+    parameters:
+      node:
+        type: entity:node

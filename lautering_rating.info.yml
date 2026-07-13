@@ -1,0 +1,9 @@
+name: Lautering Rating
+type: module
+description: 'Synchronizes review ratings to beers and breweries and maintains rebuildable aggregates.'
+package: Lautering
+core_version_requirement: ^10
+dependencies:
+  - drupal:node
+  - drupal:taxonomy
+  - paragraphs:paragraphs
